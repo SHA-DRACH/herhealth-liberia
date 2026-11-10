@@ -6,7 +6,7 @@ declare(strict_types=1);
  *   php database/import_drafts.php [database/draft-articles-2026-11.json]
  * Safe to run more than once: existing slugs and source keys are skipped.
  */
-if (PHP_SAPI !== 'cli') exit("CLI only\n");
+if (PHP_SAPI !== 'cli' && !defined('HH_WEB_INSTALL')) exit("CLI only\n");
 require_once dirname(__DIR__) . '/app/bootstrap.php';
 
 function import_draft_articles(string $file): array
@@ -53,7 +53,7 @@ function import_draft_articles(string $file): array
     return [$added, $skipped];
 }
 
-if (realpath($argv[0]) === realpath(__FILE__)) {
+if (PHP_SAPI === 'cli' && isset($argv[0]) && realpath($argv[0]) === realpath(__FILE__)) {
     $file = $argv[1] ?? __DIR__ . '/draft-articles-2026-11.json';
     [$added, $skipped] = import_draft_articles($file);
     echo "Draft articles added: $added (already present: $skipped). Status: CLINICAL_REVIEW — not public until approved.\n";

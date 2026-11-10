@@ -15,13 +15,15 @@ declare(strict_types=1);
  *  - No analytics events, feedback or user-test results: those must come from real use.
  */
 
-if (PHP_SAPI !== 'cli') exit("CLI only\n");
-require dirname(__DIR__) . '/app/bootstrap.php';
+// Runs from the command line, or from public/install.php (one-time browser setup for hosts without SSH).
+if (PHP_SAPI !== 'cli' && !defined('HH_WEB_INSTALL')) exit("CLI only\n");
+require_once dirname(__DIR__) . '/app/bootstrap.php';
+$argv = $argv ?? [];
 
 $pdo = Db::pdo();
 $exists = (bool) Db::val("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'articles'");
 if ($exists && !in_array('--force', $argv, true)) {
-    fwrite(STDOUT, "Tables already exist. Re-run with --force to DROP and recreate everything.\n");
+    echo "Tables already exist. Re-run with --force to DROP and recreate everything.\n";
     exit(1);
 }
 

@@ -5,3 +5,4 @@
 /storage/backups/
 .DS_Store
 Thumbs.db
+/storage/install.lock
