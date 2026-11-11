@@ -28,7 +28,7 @@ foreach ($it as $f) {
     foreach ($patterns as $name => $re) {
         if (preg_match_all($re, $text, $m)) {
             foreach ($m[0] as $hit) {
-                if (preg_match('/=\s*$|=\s*(your|change|example|xxx|dev-only)/i', $hit)) continue;
+                if (preg_match('/=\s*$|=\s*(your|change|example|xxx|dev-only|\$\w)/i', $hit)) continue;   // empty, placeholder or template variable
                 echo "$name: " . substr($f->getPathname(), strlen($root) + 1) . ' → ' . substr($hit, 0, 12) . "…\n";
                 $found++;
             }

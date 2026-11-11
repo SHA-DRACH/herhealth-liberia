@@ -61,5 +61,44 @@ function api_dispatch(string $path, string $method): void
         json_out($m);
     }
 
+    // Offline library: everything the phone needs to answer without internet. Contains ONLY published,
+    // clinically approved content and the active safety rules — no user data. Cached by the service worker.
+    if ($path === '/api/offline-pack' && $method === 'GET') {
+        $want = (string) ($_GET['lang'] ?? 'en');
+        $lang = in_array($want, array_column(I18n::publicLanguages(), 'code'), true) ? $want : 'en';
+        $arts = Db::all("SELECT a.id, a.slug, a.title, a.summary, a.body, a.key_points, a.when_to_get_help, a.version, c.slug AS category
+            FROM articles a JOIN categories c ON c.id = a.category_id
+            WHERE a.clinical_review_status = 'APPROVED' AND a.content_status IN ('APPROVED','PUBLISHED') ORDER BY a.id");
+        $ids = array_column($arts, 'id');
+        $sources = [];
+        foreach ($arts as $a) $sources[$a['id']] = Content::sourcesFor((int) $a['id']);
+        $chunks = $ids ? Db::all('SELECT article_id, question, tags, answer FROM knowledge_chunks WHERE article_id IN (' . implode(',', array_map('intval', $ids)) . ') ORDER BY article_id, sort_order') : [];
+        $messages = [];
+        foreach (['EMERGENCY', 'PROTECTION', 'MENTAL_HEALTH_CRISIS', 'MEDICATION', 'OUT_OF_SCOPE', 'FALLBACK'] as $p) $messages[$p] = Content::safetyMessage($p, $lang);
+        $pack = [
+            'version' => 2,
+            'lang' => $lang,
+            'articles' => array_map(fn($a) => [
+                'id' => (int) $a['id'], 'slug' => $a['slug'], 'title' => $a['title'], 'summary' => $a['summary'], 'version' => $a['version'],
+                'category' => $a['category'], 'paragraphs' => paragraphs($a['body']), 'keyPoints' => lines($a['key_points']),
+                'whenToGetHelp' => lines($a['when_to_get_help']), 'sources' => $sources[$a['id']],
+                'published' => true], $arts),
+            'qa' => array_map(fn($c) => ['a' => (int) $c['article_id'], 'q' => $c['question'], 't' => $c['tags'], 'ans' => $c['answer']], $chunks),
+            'terms' => Safety::activeTerms(),
+            'domain' => Safety::domainWords(),
+            'messages' => $messages,
+            'amberNote' => t('ask.amberNote'),
+            'minConfidence' => AskPipeline::MIN_CONFIDENCE,
+        ];
+        $pack['hash'] = substr(hash('sha256', json_encode([$pack['articles'], $pack['qa'], $pack['terms'], $pack['messages']])), 0, 16);
+        header_remove('Pragma'); header_remove('Expires');
+        header('Cache-Control: no-cache');                 // revalidate, but allow the service worker to keep a copy
+        header('ETag: "' . $pack['hash'] . '-' . $lang . '"');
+        if (trim((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''), '"') === $pack['hash'] . '-' . $lang) { http_response_code(304); exit; }
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode($pack, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
     json_out(['error' => 'Not found'], 404);
 }

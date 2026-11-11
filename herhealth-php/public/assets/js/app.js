@@ -21,13 +21,21 @@
   const newSession = !session;
   if (!session) { session = rid(); try { sessionStorage.setItem("hh_session", session); } catch {} }
 
+  // Anonymous events. When offline they wait on the device (max 200, ids only — never text) and are sent
+  // when the connection returns, so offline use is still counted on the Impact page.
+  const sendEvent = (body) => {
+    try {
+      if (navigator.sendBeacon) return navigator.sendBeacon(url("api/event"), new Blob([body], { type: "application/json" }));
+      fetch(url("api/event"), { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }).catch(() => {});
+      return true;
+    } catch { return false; }
+  };
+  const queue = { load() { try { return JSON.parse(store.get("hh_queue") || "[]"); } catch { return []; } }, save(q) { store.set("hh_queue", JSON.stringify(q.slice(-200))); } };
   function track(type, extra = {}) {
     const body = JSON.stringify({ type, device, session, lang: LANG, ...extra });
-    try {
-      if (navigator.sendBeacon) navigator.sendBeacon(url("api/event"), new Blob([body], { type: "application/json" }));
-      else fetch(url("api/event"), { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true });
-    } catch {}
+    if (!navigator.onLine || !sendEvent(body)) { const q = queue.load(); q.push(body); queue.save(q); }
   }
+  addEventListener("online", () => { const q = queue.load(); store.set("hh_queue", "[]"); q.forEach((b) => { if (!sendEvent(b)) { const r = queue.load(); r.push(b); queue.save(r); } }); });
   if (newSession) track("session_start");
   track("app_open");
 
@@ -84,6 +92,34 @@
   const setOnline = () => { if (banner) banner.hidden = navigator.onLine; };
   addEventListener("online", setOnline); addEventListener("offline", setOnline); setOnline();
   if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register(url("sw.js"), { scope: url("") }).catch(() => {}));
+
+  // ---------- offline library: download once, then keep up to date ----------
+  // The ~80 KB library lets Ask HerHealth answer with no internet. Lesson pages (~10 KB each) are also saved,
+  // unless the phone asks to save data, in which case only lessons the user opens or saves are kept.
+  const saveData = !!(navigator.connection && navigator.connection.saveData);
+  async function syncOffline(force) {
+    if (!window.HHOffline || !navigator.onLine || !("caches" in window)) return false;
+    const ok = await window.HHOffline.ensurePack(BASE, LANG);
+    if (!ok || (saveData && !force)) return ok;
+    const info = window.HHOffline.packInfo() || {};
+    if (!force && store.get("hh_pages_hash") === info.hash + LANG) return ok;
+    const pages = ["", "learn", "listen", "help", "emergency", "privacy", "about", "ask", ...window.HHOffline.articleSlugs().map((s) => "article/" + s)];
+    const c = await caches.open("hh-saved");
+    for (const p of pages) { try { const r = await fetch(url(p), { credentials: "same-origin" }); if (r.ok) await c.put(url(p), r); } catch { return ok; } }
+    store.set("hh_pages_hash", info.hash + LANG);
+    return ok;
+  }
+  window.HHSyncOffline = syncOffline;
+  const saveAllBtn = $("#saveAll");
+  if (saveAllBtn) {
+    if (store.get("hh_pages_hash")) { saveAllBtn.textContent = "✓ " + saveAllBtn.dataset.done; }
+    saveAllBtn.addEventListener("click", async () => {
+      saveAllBtn.disabled = true; saveAllBtn.textContent = "⏳ …";
+      const ok = await syncOffline(true);
+      saveAllBtn.textContent = ok ? "✓ " + saveAllBtn.dataset.done : "📵"; saveAllBtn.disabled = false;
+    });
+  }
+  addEventListener("load", () => setTimeout(() => syncOffline(false), 2500));
 
   // ---------- helpers ----------
   const el = (tag, attrs = {}, ...kids) => {
@@ -232,6 +268,8 @@
       try { speechSynthesis.cancel(); } catch {}
       rec = new SR();                       // a fresh recognizer each time is more reliable on Chrome/Android
       rec.lang = "en-US"; rec.interimResults = true; rec.maxAlternatives = 1; rec.continuous = false;
+      // Without internet, ask for on-device recognition (supported on some newer Chrome/Android phones).
+      if (!navigator.onLine && "processLocally" in rec) { try { rec.processLocally = true; } catch {} }
       heard = ""; errored = false;
       rec.onresult = (ev) => {
         heard = [...ev.results].map((r) => r[0].transcript).join(" ").trim();
@@ -240,7 +278,8 @@
       };
       rec.onerror = (ev) => {
         errored = true;
-        const map = { "not-allowed": "notAllowed", "service-not-allowed": "notAllowed", network: "network", "no-speech": "noSpeech", "audio-capture": "audio", aborted: "" };
+        const map = { "not-allowed": "notAllowed", "service-not-allowed": navigator.onLine ? "notAllowed" : "offline", network: navigator.onLine ? "network" : "offline",
+          "language-not-supported": navigator.onLine ? "unsupported" : "offline", "no-speech": "noSpeech", "audio-capture": "audio", aborted: "" };
         const key = map[ev.error] ?? "unsupported";
         if (key) fail(key); else statusEl.textContent = "";
       };
@@ -340,6 +379,7 @@
       // Someone who asked by voice hears the answer spoken back (they started it with their own tap).
       if (spokenInput) { sb.classList.add("is-speaking"); speakText(spoken, stop); }
     }
+    if (r.offline) card.append(el("p", { class: "tiny offline-badge", text: "📵 " + T["ask.offlineBadge"] }));
     card.append(el("p", { class: "tiny", text: T["app.disclaimer"] }));
     out.append(card);
     const again = el("button", { type: "button", class: "pill a-again", text: "🎤 " + T["ask.again"] });
@@ -353,14 +393,28 @@
     e.preventDefault();
     const text = q.value.trim();
     if (text.length < 3) { q.focus(); return; }
-    if (!navigator.onLine) { out.replaceChildren(el("p", { class: "card note", text: T["ask.offline"] })); return; }
     const mode = inputMode;
+    // No internet: answer on the phone from the downloaded, clinically reviewed library (same safety rules).
+    const answerOffline = async () => {
+      if (!window.HHOffline) return false;
+      await window.HHOffline.ensurePack(BASE, LANG);
+      const r = window.HHOffline.ask(text);
+      if (!r) return false;
+      render(r, text, mode === "VOICE");
+      return true;
+    };
+    if (!navigator.onLine) {
+      if (!(await answerOffline())) out.replaceChildren(el("p", { class: "card note", text: T["ask.offline"] }));
+      return;
+    }
     askBtn.disabled = true;
     out.replaceChildren(el("div", { class: "a-card typing", "aria-label": "…" }, el("span"), el("span"), el("span")));
     try {
       const r = await postJSON("api/ask", { question: text, lang: LANG, session, mode });
       render(r, text, mode === "VOICE");
     } catch (err) {
+      // A dropped connection (fetch TypeError) falls back to the offline library; server errors are shown.
+      if (err instanceof TypeError && (await answerOffline())) return;
       out.replaceChildren(el("p", { class: "card note", text: err.message && err.message !== "error" ? err.message : T["ask.error"] }));
     } finally { askBtn.disabled = false; }
   });
@@ -369,7 +423,7 @@
   const mic = $("#micBtn"), micStatus = $("#micStatus");
   if (mic && !listen(mic, micStatus, (text) => { q.value = text; grow(); inputMode = "VOICE"; form.requestSubmit(); },
       { listening: T["ask.listening"], unsupported: T["voice.unsupported"], notAllowed: T["voice.notAllowed"], network: T["voice.network"],
-        noSpeech: T["voice.noSpeech"], insecure: T["voice.insecure"], audio: T["voice.audio"] })) {
+        noSpeech: T["voice.noSpeech"], insecure: T["voice.insecure"], audio: T["voice.audio"], offline: T["voice.offline"] })) {
     mic.addEventListener("click", () => q.focus());   // voice not possible here: move straight to typing
   }
 

@@ -48,6 +48,9 @@ final class Safety
 
     public static function resetCache(): void { self::$terms = null; }
 
+    /** Health-domain word stems (exported to the offline engine so it makes the same out-of-scope decision). */
+    public static function domainWords(): array { return self::DOMAIN; }
+
     public static function lexiconHash(): string
     {
         return hash('sha256', json_encode(self::activeTerms()));

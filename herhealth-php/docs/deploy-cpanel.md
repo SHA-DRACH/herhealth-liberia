@@ -52,3 +52,30 @@ Open `https://herhealth.skillbridgeliberia.com/install.php`. Every line should s
 | ✗ Database connection | Wrong `DB_*` values, missing account prefix, or the user is not added to the database. |
 | 500 error | PHP below 8.0, or `.env` missing `APP_SECRET`. Check cPanel → Errors. |
 | Pages work but no styling | `APP_BASE_PATH` is not empty. |
+
+## Updating the live site (after the first install)
+
+```bash
+php scripts/build_cpanel_zip.php --update C:/Users/<you>/Downloads/herhealth-update.zip
+```
+
+The update package has **no `.env`, `install.php` or `reset-admin.php`**, so extracting it over the live site keeps the live settings and database. In File Manager: upload `herhealth-update.zip` to the subdomain folder → Extract → confirm overwriting files → delete the zip. Database changes are never needed for code-only updates.
+
+## Keeping the PC copy the same as the live site
+
+- **Code:** both run the same files from this repository (PC: `C:\xampp\htdocs\herhealth\herhealth-php`; live: the update package above).
+- **Data (articles approved online, verified facilities, settings, admin accounts):**
+  1. Live: cPanel → phpMyAdmin → select `skilbcqb_herhealth` → **Export** → Quick → SQL → **Go** (downloads a `.sql` file).
+  2. PC: `php scripts/import_live_db.php C:/Users/<you>/Downloads/skilbcqb_herhealth.sql`
+  It backs up the local database first and keeps your local `.env` (`APP_ENV=development`), so PC activity is never counted on the live Impact page. Sign in locally with your live admin e-mail and password.
+
+## Works offline on phones
+
+After a user opens HerHealth once with internet, the phone keeps a copy of the clinically reviewed library (~80 KB) and of every lesson page (~350 KB; only lessons the user opens when the phone is in data-saver mode — Learn → *Save all lessons for offline use* downloads them on demand).
+
+Without internet:
+- Lessons, Learn, Listen, Help (verified services already loaded), Emergency and Ask all open.
+- **Ask HerHealth answers on the phone** from the saved, nurse-reviewed lessons using the same safety rules as the server (checked by `tests/offline_parity.php`: 68/68 identical decisions, including every emergency escalation). Answers are marked "answered without internet" and are read aloud by the phone's own voice.
+- Voice input needs internet on most phones; newer Android Chrome versions can recognise speech on the device. When it cannot, HerHealth says so and the user types.
+- Web answers, feedback sending and new content need internet. Anonymous usage events wait on the phone and are sent when the connection returns.
+- Requires HTTPS on the live site (service workers and the microphone only work on secure addresses).

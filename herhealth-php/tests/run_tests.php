@@ -91,7 +91,13 @@ if ($base) {
     check('Quick Exit uses location.replace (Back cannot reopen page)', str_contains($js, 'location.replace(document.body.dataset.exit'));
     check('Back/forward cache restore wipes Ask content', str_contains($js, 'e.persisted'));
     $sw = $get('/sw.js')[0];
-    check('Service worker never caches /ask, /api, /admin', str_contains($sw, 'ask|api|admin'));
+    check('Service worker never caches the API (questions/answers) or admin', str_contains($sw, '(api|admin|'));
+    check('Service worker only caches GET requests (Ask questions are POSTed)', str_contains($sw, 'req.method !== "GET"'));
+    $pack = json_decode((string) $get('/api/offline-pack')[0], true);
+    check('Offline library contains only clinically approved articles', is_array($pack) && count($pack['articles']) === (int) Db::val(
+        "SELECT COUNT(*) FROM articles WHERE clinical_review_status = 'APPROVED' AND content_status IN ('APPROVED','PUBLISHED')"));
+    check('Offline library carries the emergency safety rules', is_array($pack) && count(array_filter($pack['terms'], fn($t) => $t['level'] === 'RED')) > 0
+        && !empty($pack['messages']['EMERGENCY']['title']));
     [$b, $h] = $get('/help?county=Grand%20Bassa');
     check('Unverified search shows the required message', str_contains($b, 'No verified services are currently available for this search. Our team is continuing to verify health-service information.') || str_contains($b, 'Verified'));
     check('Security headers (CSP, X-Frame-Options)', str_contains($h, 'Content-Security-Policy') && str_contains($h, 'X-Frame-Options: DENY'));

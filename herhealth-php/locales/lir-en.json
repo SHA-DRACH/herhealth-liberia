@@ -71,5 +71,7 @@
     "voice.noSpeech": "I never hear anything. Press the microphone and talk again.",
     "voice.network": "Voice need network. Type your question instead.",
     "ask.webTitle": "From health websites we trust",
-    "ask.webNotice": "This answer come from health websites we trust. Our nurses never check it yet. Talk to health worker before you do anything."
+    "ask.webNotice": "This answer come from health websites we trust. Our nurses never check it yet. Talk to health worker before you do anything.",
+    "voice.offline": "Voice need network on this phone. Type your question — HerHealth can still answer and read it out without network.",
+    "ask.offlineBadge": "This answer come from the lessons saved on your phone, no network needed."
 }

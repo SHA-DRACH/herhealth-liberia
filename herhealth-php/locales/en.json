@@ -168,5 +168,9 @@
     "voice.audio": "No microphone was found on this device. Please type your question.",
     "ask.webTitle": "From trusted health websites",
     "ask.webNotice": "This answer comes from trusted health websites. It has not been checked by HerHealth nurses. Talk to a health worker before acting on it.",
-    "ask.searchingWeb": "Searching trusted health websites…"
+    "ask.searchingWeb": "Searching trusted health websites…",
+    "voice.offline": "Voice needs an internet connection on this phone. Please type your question — HerHealth can still answer and read it aloud without internet.",
+    "ask.offlineBadge": "Answered without internet from the saved, nurse-reviewed lessons.",
+    "learn.saveAll": "Save all lessons for offline use",
+    "learn.savedAll": "All lessons are saved on this phone"
 }

@@ -94,6 +94,7 @@ $dock = [
 <?php endif; ?>
 
 <script src="<?= e(asset('assets/vendor/aos.js')) ?>" defer></script>
+<script src="<?= e(asset('assets/js/offline.js')) ?>" defer></script>
 <script src="<?= e(asset('assets/js/app.js')) ?>" defer></script>
 </body>
 </html>

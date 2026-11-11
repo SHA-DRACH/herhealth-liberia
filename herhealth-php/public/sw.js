@@ -1,9 +1,11 @@
-/* HerHealth service worker — app-shell caching for low bandwidth (section 29).
-   Never caches Ask HerHealth, the API or the admin, so sensitive content is not stored on the device. */
-const VERSION = "hh-shell-v2";
+/* HerHealth service worker — works offline (sections 14 and 29).
+   - Pages: network first; without internet the saved copy is shown (lessons, Learn, Listen, Help, Emergency, Ask).
+   - The Ask page is only an empty shell: questions and answers are created on the phone and never cached.
+   - The API, admin and language switch are never cached; the offline library is stored by offline.js. */
+const VERSION = "hh-shell-v3";
 const SCOPE = self.registration.scope;
-const SHELL = ["", "learn", "listen", "help", "emergency", "privacy", "offline", "assets/css/app.css", "assets/js/app.js",
-  "assets/vendor/aos.css", "assets/vendor/aos.js", "icon.svg", "manifest.webmanifest"].map((p) => new URL(p, SCOPE).href);
+const SHELL = ["", "learn", "listen", "help", "emergency", "privacy", "offline", "ask", "assets/css/app.css", "assets/js/app.js",
+  "assets/js/offline.js", "assets/vendor/aos.css", "assets/vendor/aos.js", "icon.svg", "manifest.webmanifest"].map((p) => new URL(p, SCOPE).href);
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => Promise.allSettled(SHELL.map((u) => c.add(u)))).then(() => self.skipWaiting()));
@@ -13,22 +15,21 @@ self.addEventListener("activate", (e) => {
     .then(() => self.clients.claim()));
 });
 
-const NEVER = /\/(ask|api|admin|welcome|language)(\/|$|\?)/;
+const NEVER = /\/(api|admin|welcome|language|install\.php|reset-admin\.php)(\/|$|\?)/;
 
 self.addEventListener("fetch", (e) => {
   const req = e.request;
   if (req.method !== "GET" || !req.url.startsWith(SCOPE) || NEVER.test(new URL(req.url).pathname)) return;
-  const isPage = req.mode === "navigate";
-  if (isPage) {
-    // Network first; fall back to the saved/cached copy, then the offline page.
+  if (req.mode === "navigate") {
+    // Network first; without internet: exact saved copy, then the same page without its ?query, then the offline page.
     e.respondWith(fetch(req).then((res) => {
       if (res.ok && /\/article\//.test(req.url)) { const copy = res.clone(); caches.open("hh-runtime").then((c) => c.put(req, copy)); }
       return res;
-    }).catch(async () => (await caches.match(req, { ignoreSearch: false })) || (await caches.match(new URL("offline", SCOPE).href))));
+    }).catch(async () => (await caches.match(req)) || (await caches.match(req, { ignoreSearch: true }))
+      || (await caches.match(new URL("offline", SCOPE).href))));
     return;
   }
-  // Static assets only (never HTML or data): cache first.
-  // Assets are versioned (?v=…), so an exact match is always current; when offline any cached copy is used.
+  // Static assets only (never HTML or data): versioned (?v=…), so an exact match is current; offline any copy is used.
   if (!/\.(css|js|svg|png|webp|webmanifest)$/.test(new URL(req.url).pathname)) return;
   e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => {
     if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }

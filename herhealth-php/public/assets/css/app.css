@@ -267,3 +267,5 @@ fieldset { border: 0; padding: 0; margin: 0 0 14px; } legend { font-weight: 750;
 @media print { .quick-exit, .dock, .bar, .foot-links, .tools { display: none !important; } body { padding: 0; } .fold > * { display: block !important; } }
 .a-web { border: 2px dashed color-mix(in srgb, var(--teal) 55%, transparent) !important; }
 .a-web .a-badge { background: var(--teal-50); }
+.save-all { margin-top: 12px; }
+.offline-badge { background: var(--teal-50); padding: 6px 10px; border-radius: 10px; color: var(--teal) !important; font-weight: 600; }

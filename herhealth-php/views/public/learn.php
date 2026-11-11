@@ -6,6 +6,7 @@
     <input id="q" name="q" type="search" value="<?= e($q) ?>" placeholder="🔍 <?= e(t('learn.searchPlaceholder')) ?>" maxlength="80">
     <button class="send-btn" aria-label="<?= e(t('common.search')) ?>"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
   </form>
+  <button type="button" class="pill save-all" id="saveAll" data-done="<?= e(t('learn.savedAll')) ?>">⬇ <?= e(t('learn.saveAll')) ?></button>
 </section>
 
 <?php if ($results !== null): ?>

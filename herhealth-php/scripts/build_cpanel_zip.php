@@ -10,13 +10,18 @@ declare(strict_types=1);
  * generated APP_SECRET and INSTALL_KEY and empty database/admin fields for you to fill in on the server.
  */
 if (PHP_SAPI !== 'cli') exit("CLI only\n");
+// --update : package for a server that is ALREADY set up — no .env, no install.php or reset-admin.php,
+//            so extracting it over the live site keeps the live settings and database untouched.
+$update = in_array('--update', $argv, true);
+$args = array_values(array_filter(array_slice($argv, 1), fn($a) => $a !== '--update'));
 $root = dirname(__DIR__);
-$out = $argv[1] ?? $root . '/../deploy/herhealth-cpanel.zip';
+$out = $args[0] ?? $root . '/../deploy/' . ($update ? 'herhealth-update.zip' : 'herhealth-cpanel.zip');
 @mkdir(dirname($out), 0775, true);
 if (is_file($out)) unlink($out);
 
 $skipDirs = ['.git', 'node_modules', 'storage/backups'];
 $skipFiles = ['.env', 'storage/install.lock'];
+if ($update) array_push($skipFiles, 'public/install.php', 'public/reset-admin.php', 'storage/evidence/.gitkeep', 'public/uploads/audio/.gitkeep');
 $zip = new ZipArchive();
 if ($zip->open($out, ZipArchive::CREATE) !== true) exit("Cannot create $out\n");
 $count = 0;
@@ -67,7 +72,11 @@ WEB_SEARCH_API_KEY=
 WEB_SEARCH_MODEL=claude-opus-5-5
 
 ENV;
-$zip->addFromString('.env', $env);
-$zip->setExternalAttributesName('.env', ZipArchive::OPSYS_UNIX, 0600 << 16);
+if (!$update) {
+    $zip->addFromString('.env', $env);
+    $zip->setExternalAttributesName('.env', ZipArchive::OPSYS_UNIX, 0600 << 16);
+    $count++;
+}
 $zip->close();
-printf("Built %s (%d files, %s KB)\n", realpath($out), $count + 1, number_format(filesize($out) / 1024));
+printf("Built %s (%s package, %d files, %s KB)\n", realpath($out), $update ? 'UPDATE — keeps the server .env and database' : 'NEW INSTALL',
+    $count, number_format(filesize($out) / 1024));
