@@ -34,8 +34,39 @@ function admin_dispatch(string $path, string $method): void
 
 // ------------------------------------------------------------------ authentication
 
+/**
+ * One-time super-admin provisioning for hosts without SSH.
+ * If storage/admin-credentials.php exists (shipped in an update package, never web-reachable because only public/
+ * is served), it holds an e-mail and a password HASH (never the password). The account is created or updated as
+ * an active ADMIN with that password, failed attempts are cleared, and the file is deleted. Expired files are
+ * deleted without being applied.
+ */
+function apply_pending_admin_credentials(): void
+{
+    $file = ROOT . '/storage/admin-credentials.php';
+    if (!is_file($file)) return;
+    $c = include $file;
+    @unlink($file);
+    if (!is_array($c) || empty($c['email']) || empty($c['hash']) || (int) ($c['expires'] ?? 0) < time()
+        || !filter_var($c['email'], FILTER_VALIDATE_EMAIL) || !str_starts_with((string) $c['hash'], '$2y$')) return;
+    try {
+        $email = strtolower((string) $c['email']);
+        $id = Db::val('SELECT id FROM admin_users WHERE email = ?', [$email]);
+        if ($id) {
+            Db::run('UPDATE admin_users SET password_hash = ?, role = "ADMIN", is_active = 1, failed_attempts = 0, locked_until = NULL, must_change_password = 0 WHERE id = ?',
+                [$c['hash'], $id]);
+        } else {
+            $id = Db::insert('admin_users', ['full_name' => (string) ($c['name'] ?? 'Super Administrator'), 'email' => $email,
+                'password_hash' => $c['hash'], 'role' => 'ADMIN', 'must_change_password' => 0]);
+        }
+        Db::run('DELETE FROM rate_limits WHERE bucket = "admin_login"');   // clear earlier failed-attempt throttling
+        audit('admin_credentials_provisioned', 'admin_user', (string) $id, 'from storage/admin-credentials.php', null);
+    } catch (Throwable $e) { error_log('admin provisioning failed: ' . $e->getMessage()); }
+}
+
 function admin_login(bool $isPost): void
 {
+    apply_pending_admin_credentials();
     $error = null;
     if ($isPost) {
         $r = Auth::attempt((string) post('email'), (string) ($_POST['password'] ?? ''));
